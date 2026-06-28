@@ -41,7 +41,8 @@ INSTALLED_APPS = [
     'debug_toolbar',
     'store', 
     'tags',
-    'likes'
+    'likes',
+    'django_data_seed'
 ]
 
 MIDDLEWARE = [
@@ -53,6 +54,7 @@ MIDDLEWARE = [
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
     "debug_toolbar.middleware.DebugToolbarMiddleware",
+    "django_data_seed.middleware.CurrentUserMiddleware"
 ]
 
 INTERNAL_IPS = [

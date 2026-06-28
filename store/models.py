@@ -9,7 +9,7 @@ class Promotion(models.Model):
 class Collection(models.Model):
   title = models.CharField(max_length=255)
   feature_product = models.ForeignKey('Product', on_delete=models.SET_NULL, null=True, related_name="+")
-  created_at = models.DateTimeField(auto_created=True)
+  created_at = models.DateTimeField(auto_now_add=True)
   
 
 # Create your models here.
@@ -67,7 +67,7 @@ class Order(models.Model):
 
 
 class OrderItem(models.Model): 
-  created_at  = models.DateTimeField(auto_created=True)
+  created_at  = models.DateTimeField(auto_now_add=True)
   quantity = models.PositiveSmallIntegerField()
   order = models.ForeignKey(Order, on_delete=models.PROTECT)
   product = models.ForeignKey(Product, on_delete=models.CASCADE)
