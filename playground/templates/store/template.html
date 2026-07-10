@@ -6,10 +6,15 @@
   <body>
     <h1>Hello world</h1>
     <ul>
-      {% for product in products %}
+    {% comment %} {% for user in users %}
+        <li>{{ user.first_name }} - New ID: {{ user.new_id }}  -> Order count: {{user.order_count}}</li>
+    {% empty %}
+        <li>No customers found in the database!</li>
+    {% endfor %} {% endcomment %}
 
-      <!-- <li> {{product.order.id}} {{product.order.payment_status}} {{product.order.customer.first_name}} {{product.product.title}}</li> -->
-      {% endfor %}
-    </ul>
+  
+    <p1> {{ collection }} </p>
+   
+</ul>
   </body>
 </html>

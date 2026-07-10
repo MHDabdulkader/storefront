@@ -1,5 +1,8 @@
 # store/management/commands/seed.py
 
+import random
+from faker import Faker
+
 from django.core.management.base import BaseCommand
 from django.contrib.auth.models import User
 from django.contrib.contenttypes.models import ContentType
@@ -8,184 +11,222 @@ from django.utils import timezone
 
 from store.models import (
     Collection, Product, Promotion, Customer,
-    Order, OrderItem, Cart, CartItem  # ← Added missing imports
+    Order, OrderItem, Cart, CartItem
 )
 from likes.models import LikedItem
 from tags.models import tag, tagItem
 
+fake = Faker()
+
+# ---- Tune counts here ----
+NUM_PRODUCTS = 150
+NUM_CUSTOMERS = 50
+NUM_ORDERS = 80
+NUM_CARTS = 40
+NUM_USERS = 30
+NUM_PROMOTIONS = 10
+
+
 class Command(BaseCommand):
     def handle(self, *args, **options):
+        Faker.seed(42)  # remove for different data every run
+
+        self.clear_data()
         self.seed_store()
-        self.seed_orders()      # ← New method
-        self.seed_cart()        # ← New method
+        self.seed_orders()
+        self.seed_cart()
         self.seed_tags()
         self.seed_likes()
-        
-        self.stdout.write(self.style.SUCCESS("✅ All 3 apps seeded!"))
+
+        self.stdout.write(self.style.SUCCESS("✅ All apps seeded with Faker!"))
+
+    # ---------------- CLEAR ----------------
+
+    def clear_data(self):
+        self.stdout.write("🧹 Clearing old data...")
+
+        OrderItem.objects.all().delete()
+        Order.objects.all().delete()
+        CartItem.objects.all().delete()
+        Cart.objects.all().delete()
+        tagItem.objects.all().delete()
+        tag.objects.all().delete()
+        LikedItem.objects.all().delete()
+        Product.objects.all().delete()
+        Promotion.objects.all().delete()
+        Customer.objects.all().delete()
+        Collection.objects.all().delete()
+        User.objects.exclude(is_superuser=True).exclude(is_staff=True).delete()
+
+        self.stdout.write("✓ Old data cleared")
+
+    # ---------------- STORE ----------------
 
     def seed_store(self):
-        """Seed collections, products, promotions, customers"""
         self.stdout.write("🏪 Seeding STORE...")
-        
-        # Collections
+
+        collection_names = ["Electronics", "Fashion", "Home & Kitchen", "Books", "Sports"]
         collections = []
-        for i in range(5):
-            col, _ = Collection.objects.get_or_create(
-                title=f"Collection {i+1}",
-                defaults={'created_at': timezone.now()}
+        for name in collection_names:
+            col = Collection.objects.create(
+                title=name,
+                created_at=timezone.now()
             )
             collections.append(col)
-        
-        # Promotions
+
         promotions = []
-        for i in range(5):
-            promo, _ = Promotion.objects.get_or_create(
-                description=f"Promo {i+1}",
-                defaults={'discount': 10.0 + i*5}
+        for _ in range(NUM_PROMOTIONS):
+            promo = Promotion.objects.create(
+                description=fake.catch_phrase(),
+                discount=fake.random_int(min=5, max=50)
             )
             promotions.append(promo)
-        
-        # Products
+
         products_to_create = []
-        for i in range(15):
+        used_slugs = set()
+        for _ in range(NUM_PRODUCTS):
+            title = fake.catch_phrase()
+            slug = slugify(title)[:50]
+            base_slug = slug
+            i = 1
+            while slug in used_slugs:
+                slug = f"{base_slug}-{i}"[:50]
+                i += 1
+            used_slugs.add(slug)
+
             products_to_create.append(
                 Product(
-                    title=f"Product {i+1}",
-                    slug=slugify(f"product-{i+1}"),
-                    description=f"Description for product {i+1}",
-                    unit_price=19.99 + i,
-                    inventory=100 + i*10,
-                    collection=collections[i % len(collections)]
+                    title=title,
+                    slug=slug,
+                    description=fake.paragraph(nb_sentences=3),
+                    unit_price=fake.pyfloat(
+                        left_digits=3, right_digits=2,
+                        positive=True, min_value=9.99, max_value=299.99
+                    ),
+                    inventory=fake.random_int(min=0, max=500),
+                    collection=random.choice(collections)
                 )
             )
-        
-        Product.objects.bulk_create(products_to_create, ignore_conflicts=True)
-        
-        # Add promotions to products
+        Product.objects.bulk_create(products_to_create, batch_size=500)
+
         for product in Product.objects.all():
-            product.promotions.set(promotions[:2])
-        
-        # Customers
+            product.promotions.set(random.sample(promotions, k=min(2, len(promotions))))
+
         customers_to_create = []
-        for i in range(10):
+        for _ in range(NUM_CUSTOMERS):
             customers_to_create.append(
                 Customer(
-                    first_name=f"Customer{i+1}",
-                    last_name="Test",
-                    email=f"customer{i+1}@test.com",
-                    phone="1234567890"
+                    first_name=fake.first_name(),
+                    last_name=fake.last_name(),
+                    email=fake.unique.email(),
+                    phone=fake.msisdn()[:15]
                 )
             )
-        Customer.objects.bulk_create(customers_to_create, ignore_conflicts=True)
-        
+        Customer.objects.bulk_create(customers_to_create, batch_size=500)
+
         self.stdout.write(f"✓ Collections: {Collection.objects.count()}")
         self.stdout.write(f"✓ Products: {Product.objects.count()}")
         self.stdout.write(f"✓ Promotions: {Promotion.objects.count()}")
         self.stdout.write(f"✓ Customers: {Customer.objects.count()}")
 
+    # ---------------- ORDERS ----------------
+
     def seed_orders(self):
-        """Seed orders and order items"""
         self.stdout.write("📦 Seeding ORDERS...")
-        
+
         customers = list(Customer.objects.all())
         products = list(Product.objects.all())
-        
+
         if not customers or not products:
             self.stdout.write("⚠️  No customers or products found!")
             return
-        
-        # Create orders
+
         orders_to_create = []
-        for i in range(10):
+        for _ in range(NUM_ORDERS):
             orders_to_create.append(
                 Order(
-                    placed_at=timezone.now(),
-                    payment_status=Order.PAYMENT_STATUS_PENDING if i % 2 == 0 else Order.PAYMENT_STATUS_COMPLETE,
-                    customer=customers[i % len(customers)]
+                    placed_at=fake.date_time_between(
+                        start_date='-90d', end_date='now',
+                        tzinfo=timezone.get_current_timezone()
+                    ),
+                    payment_status=random.choice([
+                        Order.PAYMENT_STATUS_PENDING,
+                        Order.PAYMENT_STATUS_COMPLETE,
+                        Order.PAYMENT_STATUS_FAILED,
+                    ]),
+                    customer=random.choice(customers)
                 )
             )
-        
-        Order.objects.bulk_create(orders_to_create, ignore_conflicts=True)
-        
-        # Create order items
+        Order.objects.bulk_create(orders_to_create, batch_size=500)
+
         orders = list(Order.objects.all())
         order_items_to_create = []
-        
+
         for order in orders:
-            # Each order has 2-3 items
-            for j in range(2):
-                product = products[j % len(products)]
+            num_items = random.randint(1, 5)
+            chosen_products = random.sample(products, k=min(num_items, len(products)))
+            for product in chosen_products:
                 order_items_to_create.append(
                     OrderItem(
-                        quantity=1 + j,
+                        quantity=random.randint(1, 5),
                         order=order,
                         product=product,
                         unit_price=product.unit_price
                     )
                 )
-        
-        OrderItem.objects.bulk_create(order_items_to_create, ignore_conflicts=True)
-        
+        OrderItem.objects.bulk_create(order_items_to_create, batch_size=500)
+
         self.stdout.write(f"✓ Orders: {Order.objects.count()}")
         self.stdout.write(f"✓ Order Items: {OrderItem.objects.count()}")
 
+    # ---------------- CART ----------------
+
     def seed_cart(self):
-        """Seed shopping carts and cart items"""
         self.stdout.write("🛒 Seeding CARTS...")
-        
+
         products = list(Product.objects.all())
-        
         if not products:
             self.stdout.write("⚠️  No products found!")
             return
-        
-        # Create carts
-        carts_to_create = []
-        for i in range(8):
-            carts_to_create.append(
-                Cart(created_at=timezone.now())
-            )
-        
-        Cart.objects.bulk_create(carts_to_create, ignore_conflicts=True)
-        
-        # Create cart items
+
+        carts_to_create = [Cart(created_at=timezone.now()) for _ in range(NUM_CARTS)]
+        Cart.objects.bulk_create(carts_to_create, batch_size=500)
+
         carts = list(Cart.objects.all())
         cart_items_to_create = []
-        
+
         for cart in carts:
-            # Each cart has 2-3 items
-            for j in range(2):
-                product = products[j % len(products)]
+            num_items = random.randint(1, 4)
+            chosen_products = random.sample(products, k=min(num_items, len(products)))
+            for product in chosen_products:
                 cart_items_to_create.append(
                     CartItem(
                         cart=cart,
                         product=product,
-                        quantity=1 + j,
+                        quantity=random.randint(1, 3),
                         unit_price=product.unit_price
                     )
                 )
-        
-        CartItem.objects.bulk_create(cart_items_to_create, ignore_conflicts=True)
-        
+        CartItem.objects.bulk_create(cart_items_to_create, batch_size=500)
+
         self.stdout.write(f"✓ Carts: {Cart.objects.count()}")
         self.stdout.write(f"✓ Cart Items: {CartItem.objects.count()}")
 
+    # ---------------- TAGS ----------------
+
     def seed_tags(self):
-        """Seed tags and tag items"""
         self.stdout.write("🏷️  Seeding TAGS...")
-        
-        tag_names = ['Electronics', 'Fashion', 'Home', 'Books', 'Sports']
-        tags_list = []
-        for tag_name in tag_names:
-            tag_obj, _ = tag.objects.get_or_create(title=tag_name)
-            tags_list.append(tag_obj)
-        
+
+        tag_names = ["Bestseller", "New Arrival", "On Sale", "Limited Stock", "Staff Pick"]
+        tags_list = [tag.objects.create(title=name) for name in tag_names]
+
         product_ct = ContentType.objects.get_for_model(Product)
         products = list(Product.objects.all())
-        
+
         tag_items_to_create = []
-        for idx, product in enumerate(products):
-            for tag_obj in tags_list[idx % len(tags_list): (idx % len(tags_list)) + 2]:
+        for product in products:
+            chosen_tags = random.sample(tags_list, k=random.randint(1, 3))
+            for tag_obj in chosen_tags:
                 tag_items_to_create.append(
                     tagItem(
                         tag=tag_obj,
@@ -193,43 +234,43 @@ class Command(BaseCommand):
                         object_id=product.id
                     )
                 )
-        
-        tagItem.objects.bulk_create(tag_items_to_create, ignore_conflicts=True)
-        
+        tagItem.objects.bulk_create(tag_items_to_create, batch_size=500)
+
         self.stdout.write(f"✓ Tags: {tag.objects.count()}")
         self.stdout.write(f"✓ Tag Items: {tagItem.objects.count()}")
 
+    # ---------------- LIKES ----------------
+
     def seed_likes(self):
-        """Seed likes"""
         self.stdout.write("❤️  Seeding LIKES...")
-        
+
         users = []
-        for i in range(8):
-            user, _ = User.objects.get_or_create(
-                username=f"user{i+1}",
-                defaults={
-                    'email': f"user{i+1}@test.com",
-                    'first_name': f"User{i+1}"
-                }
+        for _ in range(NUM_USERS):
+            username = fake.unique.user_name()
+            user = User.objects.create(
+                username=username,
+                email=fake.unique.email(),
+                first_name=fake.first_name(),
+                last_name=fake.last_name(),
             )
             users.append(user)
-        
+
         product_ct = ContentType.objects.get_for_model(Product)
         products = list(Product.objects.all())
-        
+
         liked_items_to_create = []
         for user in users:
-            for product in products[:8]:
+            liked_products = random.sample(products, k=min(random.randint(5, 20), len(products)))
+            for product in liked_products:
                 liked_items_to_create.append(
                     LikedItem(
-                        counts=1,
+                        counts=random.randint(1, 20),
                         users=user,
                         content_type=product_ct,
                         object_id=product.id
                     )
                 )
-        
-        LikedItem.objects.bulk_create(liked_items_to_create, ignore_conflicts=True)
-        
-        self.stdout.write(f"✓ Users: {User.objects.filter(username__startswith='user').count()}")
+        LikedItem.objects.bulk_create(liked_items_to_create, batch_size=500)
+
+        self.stdout.write(f"✓ Users: {User.objects.count()}")
         self.stdout.write(f"✓ Liked Items: {LikedItem.objects.count()}")
